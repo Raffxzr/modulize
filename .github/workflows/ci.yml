@@ -21,6 +21,9 @@ jobs:
       - name: Lint shell syntax
         run: make lint
 
+      - name: Run shellcheck
+        run: shellcheck -x -S warning modulize lib/*.sh install.sh tests/run.sh
+
       - name: Run smoke tests
         run: make test
 
@@ -35,6 +38,7 @@ jobs:
             --template full \
             --min-sdk 26 \
             -y
+          ./modulize lint "$workdir/Demo" --strict
           ./modulize doctor "$workdir/Demo" --strict
           ./modulize build "$workdir/Demo"
           test -f "$workdir/Demo/dist/Demo-v0.1.0.zip"

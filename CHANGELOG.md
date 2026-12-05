@@ -2,6 +2,39 @@
 
 All notable changes to `modulize` are documented in this file.
 
+## [Unreleased]
+
+### Added
+
+- `modulize add boot-completed` and `modulize add sepolicy` components with
+  corresponding templates (`boot-completed.sh.tmpl`, `sepolicy.rule.tmpl`).
+- Optional `--shellcheck` flag in `modulize lint`.
+- `NO_COLOR` environment variable support in CLI output.
+- `python3` JSON fallback in `modulize doctor` when `jq` is not installed.
+- Copy-pasteable git release next steps printed by `modulize bump`.
+
+### Changed
+
+- `init` skips the GitHub `gh api user` lookup when `--repo` is explicitly set
+  and initializes git using the `--branch` value instead of hardcoding `main`.
+- `render_template`, `set_prop`, and `sync_update_json` use pure-Bash escaping
+  instead of spawning `sed` subshells.
+- `lint` and generated `build.yml` validate `#!/sbin/sh`, `#!/system/bin/sh`,
+  and `#!/bin/sh` scripts with `sh -n` instead of `bash -n`.
+- `action.sh` and `system/bin/<id>` CLI templates read `version` dynamically
+  from `module.prop` at runtime.
+- `customize.sh` sets `0644` file permissions on `/data/adb/<id>` instead of
+  marking data files executable (`0755`).
+
+### Fixed
+
+- `doctor --fix` `update.json` `zipUrl` repair missing leading `/` before
+  `download/...` (`releasesdownload/...` -> `releases/download/...`).
+- `doctor --fix` CRLF conversion no longer relies on GNU-only `chmod --reference`.
+- `lint` no longer prints literal `\n` before unrendered template placeholders.
+- `bump` `zipUrl` rewriting and `CHANGELOG.md` `awk` insertion handle drifted
+  URLs and backslashes in `--notes` safely.
+
 ## [0.3.0] - 2026-11-10
 
 ### Added

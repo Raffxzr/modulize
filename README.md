@@ -143,10 +143,12 @@ Add modular capabilities to an existing module at any time:
 
 ```bash
 modulize add webui              # WebUI dashboard in webroot/index.html
-modulize add post-fs-data        # Early boot hook
+modulize add post-fs-data       # Early boot hook
+modulize add boot-completed     # Post-boot hook (KernelSU / APatch)
 modulize add action             # Manager action button
 modulize add service            # Late-start service hook
 modulize add cli                # CLI tool at system/bin/<module-id>
+modulize add sepolicy           # SELinux policy rules (sepolicy.rule)
 modulize add workflow           # CI/CD workflows (.github/workflows)
 ```
 
@@ -167,10 +169,13 @@ modulize bump patch --notes "Fix thermal service daemon"
 ## Validate and auto-repair
 
 ```bash
-modulize doctor MyModule        # Inspect for common module issues
-modulize doctor MyModule --fix  # Auto-repair CRLF, permissions & update.json drift
-modulize lint MyModule          # Check shell syntax (bash -n) and JSON validity
+modulize doctor MyModule            # Inspect for common module issues
+modulize doctor MyModule --fix      # Auto-repair CRLF, permissions & update.json drift
+modulize lint MyModule              # Check POSIX/bash syntax and JSON validity
+modulize lint MyModule --shellcheck # Also run shellcheck if installed
 ```
+
+Set `NO_COLOR=1` to disable ANSI colors in CLI output.
 
 `doctor` checks:
 

@@ -233,6 +233,11 @@ run_ok 'init honors a custom default branch' \
 assert_contains "$BRANCHED/module.prop" 'Raffxzr/BranchMod/feature/demo/update.json'
 assert_contains "$BRANCHED/.github/workflows/build.yml" 'branches: [feature/demo]'
 assert_contains "$BRANCHED/update.json" 'Raffxzr/BranchMod/feature/demo/CHANGELOG.md'
+if [[ "$(git -C "$BRANCHED" symbolic-ref --short HEAD)" == "feature/demo" ]]; then
+  pass 'git init honors custom branch'
+else
+  fail 'git init did not use custom branch'
+fi
 run_ok 'doctor accepts a nested branch name' "$CLI" doctor "$BRANCHED"
 
 # ---------------------------------------------------------------------------
@@ -319,11 +324,12 @@ assert_contains "$BUMP_DIR/CHANGELOG.md" 'Major redesign'
 
 # Test explicit version and custom code
 run_ok 'bump explicit version and custom code' \
-  "$CLI" bump v2.5.0 "$BUMP_DIR" --code 99 -y
+  "$CLI" bump v2.5.0 "$BUMP_DIR" --code 99 --notes 'Fix C:\path\bug' -y
 assert_contains "$BUMP_DIR/module.prop" 'version=v2.5.0'
 assert_contains "$BUMP_DIR/module.prop" 'versionCode=99'
 assert_contains "$BUMP_DIR/update.json" '"version": "v2.5.0"'
 assert_contains "$BUMP_DIR/update.json" '"versionCode": 99'
+assert_contains "$BUMP_DIR/CHANGELOG.md" 'Fix C:\path\bug'
 
 # ---------------------------------------------------------------------------
 section 'add subcommand'
@@ -353,6 +359,13 @@ run_ok 'add cli' "$CLI" add cli "$ADD_DIR"
 assert_file "$ADD_DIR/system/bin/AddMod"
 assert_exec "$ADD_DIR/system/bin/AddMod"
 
+run_ok 'add boot-completed' "$CLI" add boot-completed "$ADD_DIR"
+assert_file "$ADD_DIR/boot-completed.sh"
+assert_exec "$ADD_DIR/boot-completed.sh"
+
+run_ok 'add sepolicy' "$CLI" add sepolicy "$ADD_DIR"
+assert_file "$ADD_DIR/sepolicy.rule"
+
 run_fail 'add refuses to overwrite existing component without --force' \
   "$CLI" add webui "$ADD_DIR"
 
@@ -369,15 +382,19 @@ run_ok 'init module for doctor fix testing' \
 printf 'SKIPUNZIP=1\r\nASH_STANDALONE=1\r\n' >> "$FIX_DIR/customize.sh"
 chmod -x "$FIX_DIR/customize.sh"
 chmod -x "$FIX_DIR/build.sh"
+sed -i 's/^version=v0.1.0$/version=v0.2.0/' "$FIX_DIR/module.prop"
 
-run_fail 'doctor detects CRLF and non-executable files' \
+run_fail 'doctor detects CRLF, permissions, and update.json drift' \
   "$CLI" doctor "$FIX_DIR" --strict
 
-run_ok 'doctor --fix repairs CRLF and permissions' \
+run_ok 'doctor --fix repairs CRLF, permissions, and update.json drift' \
   "$CLI" doctor "$FIX_DIR" --fix
 
 assert_exec "$FIX_DIR/customize.sh"
 assert_exec "$FIX_DIR/build.sh"
+assert_contains "$FIX_DIR/update.json" '/releases/download/v0.2.0/FixMod-v0.2.0.zip'
+assert_not_contains "$FIX_DIR/update.json" 'releasesdownload'
+sed -i 's/## \[v0.1.0\]/## [v0.2.0]/' "$FIX_DIR/CHANGELOG.md"
 run_ok 'doctor passes cleanly after fix' \
   "$CLI" doctor "$FIX_DIR" --strict
 
@@ -390,6 +407,21 @@ LINT_BROKEN="$TMP_DIR/lint-broken"
 cp -R "$STANDARD" "$LINT_BROKEN"
 printf 'if then fi syntax error\n' >> "$LINT_BROKEN/customize.sh"
 run_fail 'lint detects shell syntax errors' "$CLI" lint "$LINT_BROKEN"
+
+LINT_JSON="$TMP_DIR/lint-json"
+cp -R "$STANDARD" "$LINT_JSON"
+printf '{invalid json' > "$LINT_JSON/update.json"
+run_fail 'lint detects invalid JSON' "$CLI" lint "$LINT_JSON"
+
+LINT_TMPL="$TMP_DIR/lint-tmpl"
+cp -R "$STANDARD" "$LINT_TMPL"
+printf '# {{UNRENDERED_VAR}}\n' >> "$LINT_TMPL/service.sh"
+run_fail 'lint detects unrendered placeholders' "$CLI" lint "$LINT_TMPL"
+
+LINT_CRLF="$TMP_DIR/lint-crlf"
+cp -R "$STANDARD" "$LINT_CRLF"
+printf 'echo ok\r\n' >> "$LINT_CRLF/service.sh"
+run_fail 'lint detects CRLF line endings' "$CLI" lint "$LINT_CRLF"
 
 # ---------------------------------------------------------------------------
 section 'summary'
