@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Shared helpers for the modulize CLI.
 
-if [[ -t 1 ]]; then
+if [[ -t 1 && -z "${NO_COLOR:-}" ]]; then
   BOLD=$'\033[1m'
   DIM=$'\033[2m'
   RED=$'\033[1;31m'
@@ -113,8 +113,12 @@ validate_min_sdk() {
 }
 
 # Escape a value so it can be used as a sed replacement with the # delimiter.
-_sed_value() {
-  printf '%s' "$1" | sed -e 's/[\\&#]/\\&/g'
+_sed_escape() {
+  local v=$1
+  v=${v//\\/\\\\}
+  v=${v//&/\\&}
+  v=${v//#/\\#}
+  REPLY=$v
 }
 
 # Render one template using the MODULE_* / REPO / BRANCH render variables.
@@ -124,19 +128,33 @@ render_template() {
   mkdir -p "$(dirname "$dst")"
   tmp=$(mktemp "${TMPDIR:-/tmp}/modulize.XXXXXX")
 
+  local e_id e_name e_ver e_code e_author e_desc e_repo e_branch e_sdk e_tmpl e_date e_year
+  _sed_escape "${MODULE_ID:-}"; e_id=$REPLY
+  _sed_escape "${MODULE_NAME:-}"; e_name=$REPLY
+  _sed_escape "${VERSION:-}"; e_ver=$REPLY
+  _sed_escape "${VERSION_CODE:-}"; e_code=$REPLY
+  _sed_escape "${AUTHOR:-}"; e_author=$REPLY
+  _sed_escape "${DESCRIPTION:-}"; e_desc=$REPLY
+  _sed_escape "${REPO:-}"; e_repo=$REPLY
+  _sed_escape "${BRANCH:-}"; e_branch=$REPLY
+  _sed_escape "${MIN_SDK:-}"; e_sdk=$REPLY
+  _sed_escape "${TEMPLATE_PROFILE:-}"; e_tmpl=$REPLY
+  _sed_escape "${GENERATED_DATE:-}"; e_date=$REPLY
+  _sed_escape "${YEAR:-}"; e_year=$REPLY
+
   sed \
-    -e "s#{{MODULE_ID}}#$(_sed_value "${MODULE_ID:-}")#g" \
-    -e "s#{{MODULE_NAME}}#$(_sed_value "${MODULE_NAME:-}")#g" \
-    -e "s#{{VERSION}}#$(_sed_value "${VERSION:-}")#g" \
-    -e "s#{{VERSION_CODE}}#$(_sed_value "${VERSION_CODE:-}")#g" \
-    -e "s#{{AUTHOR}}#$(_sed_value "${AUTHOR:-}")#g" \
-    -e "s#{{DESCRIPTION}}#$(_sed_value "${DESCRIPTION:-}")#g" \
-    -e "s#{{REPO}}#$(_sed_value "${REPO:-}")#g" \
-    -e "s#{{BRANCH}}#$(_sed_value "${BRANCH:-}")#g" \
-    -e "s#{{MIN_SDK}}#$(_sed_value "${MIN_SDK:-}")#g" \
-    -e "s#{{TEMPLATE}}#$(_sed_value "${TEMPLATE_PROFILE:-}")#g" \
-    -e "s#{{GENERATED_DATE}}#$(_sed_value "${GENERATED_DATE:-}")#g" \
-    -e "s#{{YEAR}}#$(_sed_value "${YEAR:-}")#g" \
+    -e "s#{{MODULE_ID}}#${e_id}#g" \
+    -e "s#{{MODULE_NAME}}#${e_name}#g" \
+    -e "s#{{VERSION}}#${e_ver}#g" \
+    -e "s#{{VERSION_CODE}}#${e_code}#g" \
+    -e "s#{{AUTHOR}}#${e_author}#g" \
+    -e "s#{{DESCRIPTION}}#${e_desc}#g" \
+    -e "s#{{REPO}}#${e_repo}#g" \
+    -e "s#{{BRANCH}}#${e_branch}#g" \
+    -e "s#{{MIN_SDK}}#${e_sdk}#g" \
+    -e "s#{{TEMPLATE}}#${e_tmpl}#g" \
+    -e "s#{{GENERATED_DATE}}#${e_date}#g" \
+    -e "s#{{YEAR}}#${e_year}#g" \
     "$src" >"$tmp"
 
   mv "$tmp" "$dst"
@@ -176,10 +194,11 @@ get_prop() {
 set_prop() {
   local key=$1 val=$2 file=$3
   [[ -f "$file" ]] || return 1
-  local tmp
+  local tmp e_val
   tmp=$(mktemp "${TMPDIR:-/tmp}/modulize_prop.XXXXXX")
   if grep -q "^${key}=" "$file"; then
-    sed "s#^${key}=.*#${key}=$(_sed_value "$val")#" "$file" > "$tmp"
+    _sed_escape "$val"; e_val=$REPLY
+    sed "s#^${key}=.*#${key}=${e_val}#" "$file" > "$tmp"
   else
     cat "$file" > "$tmp"
     printf '%s=%s\n' "$key" "$val" >> "$tmp"
@@ -274,9 +293,79 @@ with open(p, 'w') as f:
     return 0
   fi
 
+  local e_ver e_zip
+  _sed_escape "$version"; e_ver=$REPLY
+  _sed_escape "$zip_url"; e_zip=$REPLY
   sed \
-    -e "s#\"version\": *\"[^\"]*\"#\"version\": \"$(_sed_value "$version")\"#" \
+    -e "s#\"version\": *\"[^\"]*\"#\"version\": \"${e_ver}\"#" \
     -e "s#\"versionCode\": *[0-9]*#\"versionCode\": $version_code#" \
-    -e "s#\"zipUrl\": *\"[^\"]*\"#\"zipUrl\": \"$(_sed_value "$zip_url")\"#" \
+    -e "s#\"zipUrl\": *\"[^\"]*\"#\"zipUrl\": \"${e_zip}\"#" \
     "$json_file" > "$tmp" && mv "$tmp" "$json_file"
+}
+
+# Print NUL-delimited shell script paths in a module directory.
+find_module_scripts() {
+  local dir=$1
+  find "$dir" -type f \
+    -not -path "$dir/.git/*" \
+    -not -path "$dir/build/*" \
+    -not -path "$dir/dist/*" \
+    \( -name '*.sh' -o -path "$dir/system/bin/*" -o -path "$dir/system/xbin/*" \) \
+    -print0 2>/dev/null
+}
+
+# Extract owner/repo from module.prop updateJson or git remote origin.
+detect_repo_from_module() {
+  local dir=$1 repo=''
+  local prop_file="$dir/module.prop"
+  if [[ -f "$prop_file" ]]; then
+    repo=$(sed -n 's#.*raw\.githubusercontent\.com/\([^/]\+/[^/]\+\)/.*#\1#p' "$prop_file" | head -n 1)
+  fi
+  if [[ -z "$repo" ]]; then
+    repo=$(git -C "$dir" config --get remote.origin.url 2>/dev/null \
+      | sed -E 's#.*github\.com[:/]([^/]+/[^/.]+)(\.git)?#\1#' || true)
+  fi
+  printf '%s' "$repo"
+}
+
+# Extract branch from module.prop updateJson, supporting nested branch names.
+detect_branch_from_module() {
+  local dir=$1 repo=$2 branch=''
+  local prop_file="$dir/module.prop"
+  if [[ -f "$prop_file" && -n "$repo" ]]; then
+    branch=$(sed -n "s#.*raw\.githubusercontent\.com/${repo}/\(.*\)/update\.json#\1#p" "$prop_file" | head -n 1)
+  fi
+  printf '%s' "${branch:-main}"
+}
+
+# Validate JSON syntax using jq or python3.
+# Returns 0 if valid, 1 if invalid, 2 if no JSON tool is available.
+validate_json_file() {
+  local file=$1
+  if have_cmd jq; then
+    jq -e . "$file" >/dev/null 2>&1 && return 0 || return 1
+  elif have_cmd python3; then
+    python3 -m json.tool "$file" >/dev/null 2>&1 && return 0 || return 1
+  fi
+  return 2
+}
+
+# Read a top-level field from a JSON file as a string.
+read_json_field() {
+  local file=$1 key=$2
+  if have_cmd jq; then
+    jq -r --arg k "$key" '.[$k] // empty' "$file" 2>/dev/null || true
+    return 0
+  elif have_cmd python3; then
+    python3 -c '
+import json, sys
+with open(sys.argv[1], "r") as f:
+    d = json.load(f)
+v = d.get(sys.argv[2], "")
+if v is not None:
+    print(v)
+' "$file" "$key" 2>/dev/null || true
+    return 0
+  fi
+  return 1
 }
