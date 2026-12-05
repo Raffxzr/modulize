@@ -12,6 +12,7 @@ if [[ -t 1 && -z "${NO_COLOR:-}" ]]; then
 else
   BOLD='' DIM='' RED='' GREEN='' YELLOW='' CYAN='' RESET=''
 fi
+export BOLD DIM RED GREEN YELLOW CYAN RESET
 
 log() { printf '%s\n' "$*"; }
 info() { printf '%s==>%s %s\n' "${CYAN}" "${RESET}" "$*"; }

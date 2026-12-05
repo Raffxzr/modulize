@@ -271,7 +271,7 @@ cmd_init() {
   local target_abs
   target_abs=$(cd "$target" && pwd)
 
-  if [[ -n "$(ls -A "$target_abs" 2>/dev/null | grep -vx '.git' || true)" ]] && [[ "$force" -eq 0 ]]; then
+  if [[ -n "$(find "$target_abs" -mindepth 1 -maxdepth 1 ! -name '.git' -print -quit 2>/dev/null)" ]] && [[ "$force" -eq 0 ]]; then
     die "target directory is not empty: $target_abs (use --force to overwrite generated files)"
   fi
 
