@@ -223,13 +223,14 @@ cmd_init() {
   AUTHOR=${AUTHOR:-$(git config user.name 2>/dev/null || true)}
   AUTHOR=${AUTHOR:-Raffxzr}
 
-  local owner
-  owner=$(detect_github_owner)
-
   MODULE_ID=${MODULE_ID:-$id_default}
   MODULE_NAME=${MODULE_NAME:-$(titleize "$MODULE_ID")}
   DESCRIPTION=${DESCRIPTION:-A Magisk / KernelSU / APatch module scaffolded by modulize.}
-  REPO=${REPO:-$owner/$MODULE_ID}
+  if [[ -z "$REPO" ]]; then
+    local owner
+    owner=$(detect_github_owner)
+    REPO="$owner/$MODULE_ID"
+  fi
 
   if [[ "$assume_yes" -eq 0 ]] && is_tty; then
     log ''
@@ -328,11 +329,11 @@ cmd_init() {
   fi
 
   if [[ "$git_init" -eq 1 ]] && ! git -C "$target_abs" rev-parse --git-dir >/dev/null 2>&1; then
-    if git -C "$target_abs" init -b main >/dev/null 2>&1; then
-      ok 'Initialized git repository on main'
+    if git -C "$target_abs" init -b "$BRANCH" >/dev/null 2>&1; then
+      ok "Initialized git repository on $BRANCH"
     else
       git -C "$target_abs" init >/dev/null 2>&1 || warn 'could not initialize git repository'
-      git -C "$target_abs" symbolic-ref HEAD refs/heads/main 2>/dev/null || true
+      git -C "$target_abs" symbolic-ref HEAD "refs/heads/$BRANCH" 2>/dev/null || true
     fi
   fi
 
