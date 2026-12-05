@@ -11,6 +11,7 @@ unrendered placeholders or CRLF line endings in the module tree.
 
 Options:
   --strict       Treat warnings as errors
+  --shellcheck   Run shellcheck if installed
   --dir DIR      Target module directory (default: current directory)
   -h, --help     Show this help
 
@@ -21,12 +22,16 @@ EOF
 }
 
 cmd_lint() {
-  local dir='.' strict=0
+  local dir='.' strict=0 run_shellcheck=0
 
   while [[ $# -gt 0 ]]; do
     case "$1" in
       --strict)
         strict=1
+        shift
+        ;;
+      --shellcheck)
+        run_shellcheck=1
         shift
         ;;
       --dir)
@@ -67,27 +72,44 @@ cmd_lint() {
   local sh_files=()
   while IFS= read -r -d '' file; do
     sh_files+=("$file")
-  done < <(find "$dir" -type f \
-    -not -path "$dir/.git/*" \
-    -not -path "$dir/build/*" \
-    -not -path "$dir/dist/*" \
-    \( -name '*.sh' -o -path "$dir/system/bin/*" -o -path "$dir/system/xbin/*" \) \
-    -print0 2>/dev/null)
+  done < <(find_module_scripts "$dir")
+
+  local sc_available=0
+  if [[ "$run_shellcheck" -eq 1 ]]; then
+    if have_cmd shellcheck; then
+      sc_available=1
+    else
+      lint_warn 'shellcheck requested but not installed'
+    fi
+  fi
 
   if [[ ${#sh_files[@]} -gt 0 ]]; then
     local err_out
     for file in "${sh_files[@]}"; do
-      local rel
+      local rel first_line shell_bin='bash' sc_shell='bash'
       rel=$(relative_path "$dir" "$file")
-      if err_out=$(bash -n "$file" 2>&1); then
-        lint_pass "syntax ok: $rel"
+      first_line=$(head -n 1 "$file" 2>/dev/null || true)
+
+      if [[ "$first_line" =~ ^#![[:space:]]*(/sbin/sh|/system/bin/sh|/bin/sh)([[:space:]]|$) ]]; then
+        shell_bin='sh'
+        sc_shell='sh'
+      fi
+
+      if err_out=$("$shell_bin" -n "$file" 2>&1); then
+        lint_pass "syntax ok ($shell_bin): $rel"
       else
-        lint_error "syntax error in $rel: $err_out"
+        lint_error "syntax error in $rel ($shell_bin): $err_out"
+      fi
+
+      if [[ "$sc_available" -eq 1 ]]; then
+        if err_out=$(shellcheck -e SC2034,SC2154,SC1091 -s "$sc_shell" "$file" 2>&1); then
+          lint_pass "shellcheck ok ($sc_shell): $rel"
+        else
+          lint_warn "shellcheck findings in $rel:\n$err_out"
+        fi
       fi
 
       # Check shebang
-      local first_line
-      first_line=$(head -n 1 "$file" 2>/dev/null || true)
       if [[ "$first_line" =~ ^#! ]]; then
         :
       else
@@ -108,20 +130,15 @@ cmd_lint() {
     -print0 2>/dev/null)
 
   for file in "${json_files[@]}"; do
-    local rel
+    local rel json_rc=0
     rel=$(relative_path "$dir" "$file")
-    if have_cmd jq; then
-      if jq -e . "$file" >/dev/null 2>&1; then
-        lint_pass "valid json: $rel"
-      else
-        lint_error "invalid json syntax in $rel"
-      fi
-    elif have_cmd python3; then
-      if python3 -m json.tool "$file" >/dev/null 2>&1; then
-        lint_pass "valid json: $rel"
-      else
-        lint_error "invalid json syntax in $rel"
-      fi
+    validate_json_file "$file" || json_rc=$?
+    if [[ "$json_rc" -eq 0 ]]; then
+      lint_pass "valid json: $rel"
+    elif [[ "$json_rc" -eq 2 ]]; then
+      lint_warn "cannot validate $rel (install jq or python3)"
+    else
+      lint_error "invalid json syntax in $rel"
     fi
   done
 
@@ -133,7 +150,8 @@ cmd_lint() {
   if [[ -z "$unrendered" ]]; then
     lint_pass "no unrendered placeholders found"
   else
-    lint_error "unrendered template placeholders detected:\n$unrendered"
+    lint_error "unrendered template placeholders detected:"
+    printf '%s\n' "$unrendered" | sed 's/^/  /' >&2
   fi
 
   # 4. Check for CRLF line endings

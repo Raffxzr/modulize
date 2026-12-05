@@ -150,13 +150,15 @@ cmd_bump() {
   local json_file="$dir/update.json"
   if [[ -f "$json_file" ]]; then
     local old_zip new_zip repo
-    old_zip=$(sed -n 's/.*"zipUrl": *"\([^"]*\)".*/\1/p' "$json_file" | head -n 1)
+    old_zip=$(read_json_field "$json_file" zipUrl)
+    if [[ -z "$old_zip" ]]; then
+      old_zip=$(sed -n 's/.*"zipUrl": *"\([^"]*\)".*/\1/p' "$json_file" | head -n 1)
+    fi
 
-    if [[ -n "$old_zip" ]]; then
-      # Replace /old_version/ and /id-old_version.zip
-      new_zip=${old_zip//"$old_version"/"$new_version"}
+    if [[ -n "$old_zip" && "$old_zip" =~ /releases/download/ ]]; then
+      new_zip=$(printf '%s' "$old_zip" | sed -E "s#/download/[^/]+/[^/]+\$#/download/${new_version}/${id}-${new_version}.zip#")
     else
-      repo=$(sed -n 's#.*raw\.githubusercontent\.com/\([^/]\+/[^/]\+\)/.*#\1#p' "$prop_file" | head -n 1)
+      repo=$(detect_repo_from_module "$dir")
       repo=${repo:-"owner/$id"}
       new_zip="https://github.com/${repo}/releases/download/${new_version}/${id}-${new_version}.zip"
     fi
@@ -178,9 +180,9 @@ cmd_bump() {
 
       if grep -q '^## \[' "$changelog_file"; then
         # Insert right before the first release heading
-        awk -v entry="$entry" '
+        ENTRY="$entry" awk '
           !inserted && /^## \[/ {
-            printf "%s", entry
+            printf "%s", ENVIRON["ENTRY"]
             inserted = 1
           }
           { print }
@@ -197,4 +199,9 @@ cmd_bump() {
 
   log ''
   ok "Bump complete: ${new_version} (${new_code})"
+  log ''
+  log "${BOLD}Next steps${RESET}"
+  printf '  git add module.prop update.json CHANGELOG.md\n'
+  printf '  git commit -m "chore: release %s"\n' "$new_version"
+  printf '  git tag %s && git push --follow-tags\n' "$new_version"
 }
