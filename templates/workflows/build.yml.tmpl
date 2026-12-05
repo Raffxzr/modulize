@@ -31,7 +31,12 @@ jobs:
           )
           for file in "${files[@]}"; do
             echo "checking ${file}"
-            bash -n "${file}"
+            first_line=$(head -n 1 "${file}" 2>/dev/null || true)
+            if [[ "${first_line}" =~ ^#![[:space:]]*(/sbin/sh|/system/bin/sh|/bin/sh)([[:space:]]|$) ]]; then
+              sh -n "${file}"
+            else
+              bash -n "${file}"
+            fi
           done
 
       - name: Build module zip

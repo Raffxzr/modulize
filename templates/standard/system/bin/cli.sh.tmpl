@@ -1,10 +1,14 @@
 #!/system/bin/sh
 # {{MODULE_NAME}} CLI stub. Replace the status branch with real commands.
 
+MODDIR=${0%/system/bin/*}
+VERSION=$(sed -n 's/^version=//p' "$MODDIR/module.prop" 2>/dev/null | head -n 1)
+VERSION=${VERSION:-{{VERSION}}}
+
 case "${1:-status}" in
   status)
-    echo "{{MODULE_NAME}} {{VERSION}}"
-    echo "Module directory: ${0%/*}"
+    echo "{{MODULE_NAME}} $VERSION"
+    echo "Module directory: $MODDIR"
     ;;
   help | -h | --help)
     echo "usage: {{MODULE_ID}} [status]"

@@ -11,11 +11,13 @@ Add modular components to an existing Magisk / KernelSU / APatch module.
 Components:
   webui          WebUI dashboard in webroot/index.html
   post-fs-data   Early boot hook executed before /data decryption
+  boot-completed Post-boot hook executed after sys.boot_completed=1
   action         Action button script executed in root manager app
   service        Late-start service boot script
   cli            CLI entrypoint executable at system/bin/<module-id>
   uninstall      Cleanup script executed when module is removed
   system.prop    System property overlay file
+  sepolicy       SELinux policy rules file (sepolicy.rule)
   workflow       GitHub Actions build and release workflows
 
 Options:
@@ -88,15 +90,10 @@ cmd_add() {
   [[ -n "$MODULE_ID" ]] || die "module id missing in $prop_file"
   [[ -n "$MODULE_NAME" ]] || MODULE_NAME="$MODULE_ID"
 
-  REPO=$(sed -n 's#.*raw\.githubusercontent\.com/\([^/]\+/[^/]\+\)/.*#\1#p' "$prop_file" | head -n 1)
-  if [[ -z "$REPO" ]]; then
-    REPO=$(git -C "$dir" config --get remote.origin.url 2>/dev/null \
-      | sed -E 's#.*github\.com[:/]([^/]+/[^/.]+)(\.git)?#\1#' || true)
-  fi
+  REPO=$(detect_repo_from_module "$dir")
   REPO=${REPO:-"owner/$MODULE_ID"}
 
-  BRANCH=$(sed -n "s#.*raw\.githubusercontent\.com/${REPO}/\([^/]\+\)/.*#\1#p" "$prop_file" | head -n 1)
-  BRANCH=${BRANCH:-"main"}
+  BRANCH=$(detect_branch_from_module "$dir" "$REPO")
 
   local custom_sh="$dir/customize.sh"
   if [[ -f "$custom_sh" ]]; then
@@ -126,6 +123,13 @@ cmd_add() {
       copy_template "$tmpl_dir/full/post-fs-data.sh.tmpl" "$target"
       chmod 0755 "$target"
       ok "Added hook: post-fs-data.sh (0755)"
+      ;;
+    boot-completed)
+      local target="$dir/boot-completed.sh"
+      [[ -e "$target" && "$force" -eq 0 ]] && die "$target already exists (use --force to overwrite)"
+      copy_template "$tmpl_dir/full/boot-completed.sh.tmpl" "$target"
+      chmod 0755 "$target"
+      ok "Added hook: boot-completed.sh (0755)"
       ;;
     action)
       local target="$dir/action.sh"
@@ -161,6 +165,12 @@ cmd_add() {
       copy_template "$tmpl_dir/standard/system.prop.tmpl" "$target"
       ok "Added system properties: system.prop"
       ;;
+    sepolicy | sepolicy.rule)
+      local target="$dir/sepolicy.rule"
+      [[ -e "$target" && "$force" -eq 0 ]] && die "$target already exists (use --force to overwrite)"
+      copy_template "$tmpl_dir/standard/sepolicy.rule.tmpl" "$target"
+      ok "Added SELinux rules: sepolicy.rule"
+      ;;
     workflow | workflows)
       local rel_target="$dir/.github/workflows/release.yml"
       local bld_target="$dir/.github/workflows/build.yml"
@@ -172,7 +182,7 @@ cmd_add() {
       ok "Added workflows: .github/workflows/{build,release}.yml"
       ;;
     *)
-      die "unknown component: $component (supported: webui, post-fs-data, action, service, cli, uninstall, system.prop, workflow)"
+      die "unknown component: $component (supported: webui, post-fs-data, boot-completed, action, service, cli, uninstall, system.prop, sepolicy, workflow)"
       ;;
   esac
 }

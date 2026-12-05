@@ -44,7 +44,7 @@ Usage:
 
 Commands:
   init       Scaffold a new production-ready root module
-  add        Add modular components (webui, action, service, cli, post-fs-data, workflow)
+  add        Add modular components (webui, action, service, boot-completed, cli, post-fs-data, sepolicy, workflow)
   bump       Increment version & sync module.prop, update.json, and CHANGELOG.md
   build      Compile the module into a flashable zip
   doctor     Validate metadata, line endings, OTA manifests, and workflows (--fix to auto-repair)

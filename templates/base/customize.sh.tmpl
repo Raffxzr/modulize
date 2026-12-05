@@ -29,9 +29,10 @@ set_perm "$MODPATH/customize.sh" 0 0 0755
 [ -f "$MODPATH/action.sh" ] && set_perm "$MODPATH/action.sh" 0 0 0755
 [ -f "$MODPATH/uninstall.sh" ] && set_perm "$MODPATH/uninstall.sh" 0 0 0755
 [ -f "$MODPATH/post-fs-data.sh" ] && set_perm "$MODPATH/post-fs-data.sh" 0 0 0755
+[ -f "$MODPATH/boot-completed.sh" ] && set_perm "$MODPATH/boot-completed.sh" 0 0 0755
 [ -d "$MODPATH/system/bin" ] && set_perm_recursive "$MODPATH/system/bin" 0 0 0755 0755
 [ -d "$MODPATH/system/xbin" ] && set_perm_recursive "$MODPATH/system/xbin" 0 0 0755 0755
 [ -d "$MODPATH/webroot/cgi-bin" ] && set_perm_recursive "$MODPATH/webroot/cgi-bin" 0 0 0755 0755
-[ -d "/data/adb/{{MODULE_ID}}" ] && set_perm_recursive "/data/adb/{{MODULE_ID}}" 0 0 0755 0755
+[ -d "/data/adb/{{MODULE_ID}}" ] && set_perm_recursive "/data/adb/{{MODULE_ID}}" 0 0 0755 0644
 
 ui_print "- {{MODULE_NAME}} installed. Reboot to apply."
