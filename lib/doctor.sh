@@ -127,12 +127,7 @@ cmd_doctor() {
     if LC_ALL=C grep -q $'\r' "$file" 2>/dev/null; then
       crlf_files+=("$file")
     fi
-  done < <(find "$dir" -type f \
-    -not -path "$dir/.git/*" \
-    -not -path "$dir/build/*" \
-    -not -path "$dir/dist/*" \
-    \( -name '*.sh' -o -path "$dir/system/bin/*" -o -path "$dir/system/xbin/*" \) \
-    -print0 2>/dev/null)
+  done < <(find_module_scripts "$dir")
 
   if [[ ${#crlf_files[@]} -gt 0 ]]; then
     if [[ "$fix" -eq 1 ]]; then
@@ -140,7 +135,6 @@ cmd_doctor() {
         local tmp_fix
         tmp_fix=$(mktemp "${TMPDIR:-/tmp}/modulize_crlf.XXXXXX")
         tr -d '\r' < "$f" > "$tmp_fix"
-        chmod --reference="$f" "$tmp_fix" 2>/dev/null || true
         cat "$tmp_fix" > "$f"
         rm -f "$tmp_fix"
         doctor_fix "converted $(relative_path "$dir" "$f") from CRLF to LF"
@@ -154,7 +148,7 @@ cmd_doctor() {
   fi
 
   # Executable checks with --fix auto-repair
-  for exec_file in "$dir/customize.sh" "$dir/build.sh" "$dir/service.sh" "$dir/action.sh" "$dir/post-fs-data.sh" "$dir/uninstall.sh"; do
+  for exec_file in "$dir/customize.sh" "$dir/build.sh" "$dir/service.sh" "$dir/action.sh" "$dir/post-fs-data.sh" "$dir/boot-completed.sh" "$dir/uninstall.sh"; do
     if [[ -f "$exec_file" ]]; then
       local base_name
       base_name=$(basename "$exec_file")
@@ -192,12 +186,14 @@ cmd_doctor() {
   fi
 
   if [[ -f "$dir/update.json" ]]; then
-    if have_cmd jq && jq -e . "$dir/update.json" >/dev/null 2>&1; then
+    local json_rc=0
+    validate_json_file "$dir/update.json" || json_rc=$?
+    if [[ "$json_rc" -eq 0 ]]; then
       local json_version json_code json_zip json_changelog
-      json_version=$(jq -r '.version // empty' "$dir/update.json")
-      json_code=$(jq -r '.versionCode // empty' "$dir/update.json")
-      json_zip=$(jq -r '.zipUrl // empty' "$dir/update.json")
-      json_changelog=$(jq -r '.changelog // empty' "$dir/update.json")
+      json_version=$(read_json_field "$dir/update.json" version)
+      json_code=$(read_json_field "$dir/update.json" versionCode)
+      json_zip=$(read_json_field "$dir/update.json" zipUrl)
+      json_changelog=$(read_json_field "$dir/update.json" changelog)
 
       local json_drift=0
       if [[ "$json_version" != "$version" || "$json_code" != "$version_code" || "$json_zip" != *"/${id}-${version}.zip" ]]; then
@@ -207,10 +203,10 @@ cmd_doctor() {
       if [[ "$json_drift" -eq 1 && "$fix" -eq 1 ]]; then
         local target_zip
         if [[ -n "$json_zip" && "$json_zip" =~ /releases/download/ ]]; then
-          target_zip=$(echo "$json_zip" | sed -E "s#/download/[^/]+/[^/]+#download/${version}/${id}-${version}.zip#")
+          target_zip=$(printf '%s' "$json_zip" | sed -E "s#/download/[^/]+/[^/]+#/download/${version}/${id}-${version}.zip#")
         else
           local repo
-          repo=$(sed -n 's#.*raw\.githubusercontent\.com/\([^/]\+/[^/]\+\)/.*#\1#p' "$dir/module.prop" | head -n 1)
+          repo=$(detect_repo_from_module "$dir")
           target_zip="https://github.com/${repo:-owner/repo}/releases/download/${version}/${id}-${version}.zip"
         fi
         sync_update_json "$dir/update.json" "$version" "$version_code" "$target_zip"
@@ -234,8 +230,10 @@ cmd_doctor() {
 
       [[ -n "$json_changelog" ]] && doctor_pass 'update.json changelog set' \
         || doctor_warn 'update.json changelog is empty'
+    elif [[ "$json_rc" -eq 2 ]]; then
+      doctor_warn 'cannot validate update.json (install jq or python3)'
     else
-      doctor_error 'update.json is missing or is not valid JSON (install jq for full validation)'
+      doctor_error 'update.json is not valid JSON'
     fi
   else
     doctor_error 'update.json is missing; root managers cannot check for OTA updates'
